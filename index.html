@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CineStream</title>
+<style>
+  :root {
+    --bg: #0f0f14;
+    --bg-card: #1a1a22;
+    --accent: #e63946;
+    --text: #f2f2f2;
+    --text-dim: #9a9aa5;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 20px;
+    background: #15151c;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .logo {
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--accent);
+    letter-spacing: 0.5px;
+  }
+  .search-bar {
+    flex: 1;
+    max-width: 500px;
+    display: flex;
+    min-width: 200px;
+  }
+  .search-bar input {
+    flex: 1;
+    padding: 10px 14px;
+    border: none;
+    border-radius: 6px 0 0 6px;
+    background: #24242e;
+    color: var(--text);
+    outline: none;
+    font-size: 15px;
+  }
+  .search-bar button {
+    padding: 10px 18px;
+    border: none;
+    border-radius: 0 6px 6px 0;
+    background: var(--accent);
+    color: white;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  main { padding: 20px; max-width: 1200px; margin: 0 auto; }
+  h2.section-title {
+    font-size: 18px;
+    margin: 24px 0 14px;
+    color: var(--text);
+    border-left: 4px solid var(--accent);
+    padding-left: 10px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 16px;
+  }
+  .card {
+    background: var(--bg-card);
+    border-radius: 10px;
+    overflow: hidden;
+    cursor: pointer;
+    transition: transform 0.15s ease;
+  }
+  .card:hover { transform: translateY(-4px); }
+  .card img {
+    width: 100%;
+    aspect-ratio: 2/3;
+    object-fit: cover;
+    display: block;
+    background: #222;
+  }
+  .card .info { padding: 8px 10px; }
+  .card .title {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .card .channel {
+    font-size: 11px;
+    color: var(--text-dim);
+    margin-top: 2px;
+  }
+  .empty, .loading {
+    color: var(--text-dim);
+    padding: 40px 0;
+    text-align: center;
+  }
+  #watchModal {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.9);
+    z-index: 100;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  #watchModal.open { display: flex; }
+  .player-wrap { width: 100%; max-width: 960px; }
+  .player-aspect {
+    position: relative;
+    width: 100%;
+    padding-top: 56.25%;
+    background: black;
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .player-aspect iframe {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    border: none;
+  }
+  .close-btn {
+    margin-top: 12px;
+    background: var(--accent);
+    color: white;
+    border: none;
+    padding: 10px 20px;
+    border-radius: 6px;
+    font-weight: 600;
+    cursor: pointer;
+    float: right;
+  }
+  .watch-title {
+    color: var(--text);
+    font-size: 16px;
+    margin-top: 12px;
+    font-weight: 600;
+  }
+  footer {
+    text-align: center;
+    color: var(--text-dim);
+    font-size: 12px;
+    padding: 30px 20px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">CineStream</div>
+  <form class="search-bar" id="searchForm">
+    <input type="text" id="searchInput" placeholder="Search movies on YouTube...">
+    <button type="submit">Search</button>
+  </form>
+</header>
+
+<main>
+  <h2 class="section-title" id="sectionTitle">Full Movies</h2>
+  <div class="grid" id="grid">
+    <div class="loading">Loading...</div>
+  </div>
+</main>
+
+<footer>
+  CineStream plays videos through YouTube's own player. All content belongs to its original uploaders.
+</footer>
+
+<div id="watchModal">
+  <div class="player-wrap">
+    <button class="close-btn" onclick="closeWatch()">Close ✕</button>
+    <div class="player-aspect">
+      <iframe id="playerFrame" src="" allow="autoplay; encrypted-media" allowfullscreen></iframe>
+    </div>
+    <div class="watch-title" id="watchTitle"></div>
+  </div>
+</div>
+
+<script>
+// ===== Paste your YouTube Data API key below =====
+// Get one free at console.cloud.google.com (YouTube Data API v3 → Credentials → API key)
+// IMPORTANT: restrict this key to your website's domain before publishing
+const YOUTUBE_API_KEY = "PASTE_YOUR_API_KEY_HERE";
+const DEFAULT_QUERY = "full movie";
+// ===================================================
+
+const grid = document.getElementById("grid");
+const sectionTitle = document.getElementById("sectionTitle");
+const searchForm = document.getElementById("searchForm");
+const searchInput = document.getElementById("searchInput");
+const watchModal = document.getElementById("watchModal");
+const playerFrame = document.getElementById("playerFrame");
+const watchTitle = document.getElementById("watchTitle");
+
+function renderLoading() {
+  grid.innerHTML = '<div class="loading">Loading...</div>';
+}
+
+function renderEmpty(message) {
+  grid.innerHTML = `<div class="empty">${message}</div>`;
+}
+
+function renderResults(items) {
+  if (!items || items.length === 0) {
+    renderEmpty("No results found. Try a different search.");
+    return;
+  }
+  grid.innerHTML = "";
+  items.forEach((item) => {
+    const videoId = item.id.videoId;
+    if (!videoId) return;
+    const snippet = item.snippet;
+    const card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML = `
+      <img src="${snippet.thumbnails.medium.url}" alt="${escapeHtml(snippet.title)}" loading="lazy">
+      <div class="info">
+        <div class="title">${escapeHtml(snippet.title)}</div>
+        <div class="channel">${escapeHtml(snippet.channelTitle)}</div>
+      </div>
+    `;
+    card.addEventListener("click", () => openWatch(videoId, snippet.title));
+    grid.appendChild(card);
+  });
+}
+
+function escapeHtml(str) {
+  const div = document.createElement("div");
+  div.textContent = str || "";
+  return div.innerHTML;
+}
+
+function openWatch(videoId, title) {
+  playerFrame.src = `https://www.youtube.com/embed/${videoId}?autoplay=1`;
+  watchTitle.textContent = title;
+  watchModal.classList.add("open");
+}
+
+function closeWatch() {
+  playerFrame.src = "";
+  watchModal.classList.remove("open");
+}
+
+async function searchMovies(query) {
+  if (!YOUTUBE_API_KEY || YOUTUBE_API_KEY === "PASTE_YOUR_API_KEY_HERE") {
+    renderEmpty("Add your YouTube API key at the top of the script to load movies.");
+    return;
+  }
+  renderLoading();
+  sectionTitle.textContent = `Results for "${query}"`;
+  try {
+    const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoDuration=long&maxResults=24&q=${encodeURIComponent(query)}&key=${YOUTUBE_API_KEY}`;
+    const res = await fetch(url);
+    const data = await res.json();
+    if (data.error) {
+      renderEmpty("Couldn't load videos: " + data.error.message);
+      return;
+    }
+    renderResults(data.items);
+  } catch (err) {
+    renderEmpty("Something went wrong. Check your connection and try again.");
+  }
+}
+
+searchForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const q = searchInput.value.trim();
+  if (q) searchMovies(q);
+});
+
+watchModal.addEventListener("click", (e) => {
+  if (e.target === watchModal) closeWatch();
+});
+
+searchMovies(DEFAULT_QUERY);
+</script>
+</body>
+</html>
