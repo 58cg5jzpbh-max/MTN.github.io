@@ -281,6 +281,19 @@
     font-size: 12px;
     padding: 20px 20px 10px;
   }
+
+  #offlineBanner {
+    display: none;
+    position: sticky;
+    top: 0;
+    z-index: 15;
+    background: #4a1d1d;
+    color: #ffd7d7;
+    text-align: center;
+    font-size: 12.5px;
+    padding: 8px 16px;
+  }
+  #offlineBanner.show { display: block; }
 </style>
 </head>
 <body>
@@ -295,6 +308,7 @@
 </div>
 
 <div id="app">
+  <div id="offlineBanner">📴 You're offline — showing saved movies. Connect to the internet to press play.</div>
   <header>
     <div class="logo">CineStream</div>
     <form class="search-bar" id="searchForm">
@@ -505,9 +519,29 @@ async function loadCategory(title, query) {
 }
 
 function openWatch(videoId, title) {
+  if (!navigator.onLine) {
+    alert("You're offline right now. Connect to the internet to watch this movie.");
+    return;
+  }
   playerFrame.src = `https://www.youtube.com/embed/${videoId}?autoplay=1`;
   watchTitle.textContent = title;
   watchModal.classList.add("open");
+}
+
+const offlineBanner = document.getElementById("offlineBanner");
+function updateOnlineStatus() {
+  offlineBanner.classList.toggle("show", !navigator.onLine);
+}
+window.addEventListener("online", updateOnlineStatus);
+window.addEventListener("offline", updateOnlineStatus);
+updateOnlineStatus();
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {
+      // offline support just won't be available — the app still works online
+    });
+  });
 }
 
 function closeWatch() {
