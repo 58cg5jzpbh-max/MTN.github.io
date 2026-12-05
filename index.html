@@ -314,9 +314,9 @@
 
 <div id="bottomNav">
   <button class="active" data-cat="home"><span class="icon">🏠</span>Home</button>
-  <button data-cat="action"><span class="icon">🎬</span>Action</button>
-  <button data-cat="comedy"><span class="icon">😂</span>Comedy</button>
+  <button data-cat="christian"><span class="icon">✝️</span>Christian</button>
   <button data-cat="nollywood"><span class="icon">🎭</span>Nollywood</button>
+  <button data-cat="action"><span class="icon">🎬</span>Action</button>
   <button data-cat="search"><span class="icon">🔍</span>Search</button>
 </div>
 
@@ -355,6 +355,7 @@ getStartedBtn.addEventListener("click", () => {
 
 const HOME_ROWS = [
   { title: "Trending Now", query: "new movie 2026 full movie" },
+  { title: "Christian Movies", query: "Christian full movie" },
   { title: "Nollywood Movies", query: "Nollywood full movie" },
   { title: "Action & Adventure", query: "action full movie" },
   { title: "Comedy", query: "comedy full movie" },
@@ -364,7 +365,21 @@ const CATEGORY_QUERIES = {
   action: "action full movie",
   comedy: "comedy full movie",
   nollywood: "Nollywood full movie",
+  christian: "Christian full movie",
 };
+
+// ===== Family-safe filter =====
+// Any search containing one of these words is blocked outright, and every
+// YouTube request also asks for safeSearch=strict as a second layer.
+const BLOCKED_WORDS = [
+  "sex", "sexual", "porn", "xxx", "nude", "nudity", "erotic", "18+",
+  "nsfw", "hot scene", "hookup", "strip"
+];
+
+function containsBlockedWord(text) {
+  const lower = text.toLowerCase();
+  return BLOCKED_WORDS.some((word) => lower.includes(word));
+}
 
 function escapeHtml(str) {
   const div = document.createElement("div");
@@ -377,11 +392,16 @@ async function fetchMovies(query) {
     return { error: "Add your YouTube API key at the top of the script to load movies." };
   }
   try {
-    const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoDuration=long&maxResults=16&q=${encodeURIComponent(query)}&key=${YOUTUBE_API_KEY}`;
+    const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoDuration=long&safeSearch=strict&maxResults=16&q=${encodeURIComponent(query)}&key=${YOUTUBE_API_KEY}`;
     const res = await fetch(url);
     const data = await res.json();
     if (data.error) return { error: data.error.message };
-    return { items: data.items || [] };
+    const safeItems = (data.items || []).filter((item) => {
+      const title = item.snippet && item.snippet.title ? item.snippet.title : "";
+      const channel = item.snippet && item.snippet.channelTitle ? item.snippet.channelTitle : "";
+      return !containsBlockedWord(title) && !containsBlockedWord(channel);
+    });
+    return { items: safeItems };
   } catch (err) {
     return { error: "Something went wrong. Check your connection and try again." };
   }
@@ -461,10 +481,14 @@ function closeWatch() {
 searchForm.addEventListener("submit", (e) => {
   e.preventDefault();
   const q = searchInput.value.trim();
-  if (q) {
-    setActiveNav("search");
-    loadCategory(`Results for "${q}"`, q);
+  if (!q) return;
+  setActiveNav("search");
+  if (containsBlockedWord(q)) {
+    rowsContainer.innerHTML = `<div class="empty">🚫 This search is blocked on this app.</div>`;
+    searchInput.value = "";
+    return;
   }
+  loadCategory(`Results for "${q}"`, q);
 });
 
 function setActiveNav(cat) {
