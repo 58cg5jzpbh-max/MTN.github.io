@@ -387,10 +387,46 @@ function escapeHtml(str) {
   return div.innerHTML;
 }
 
+// ===== Local cache =====
+// Keeps results in the browser for a few hours so reopening the app, or
+// several family members browsing the same categories, doesn't burn through
+// the API's daily free quota.
+const CACHE_PREFIX = "cinestream_cache_";
+const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+
+function getCache(query) {
+  try {
+    const raw = localStorage.getItem(CACHE_PREFIX + query.toLowerCase());
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (Date.now() - parsed.time > CACHE_TTL_MS) return null;
+    return parsed.items;
+  } catch (err) {
+    return null;
+  }
+}
+
+function setCache(query, items) {
+  try {
+    localStorage.setItem(
+      CACHE_PREFIX + query.toLowerCase(),
+      JSON.stringify({ time: Date.now(), items })
+    );
+  } catch (err) {
+    // storage full or unavailable — safe to ignore, it just won't cache
+  }
+}
+
 async function fetchMovies(query) {
   if (!YOUTUBE_API_KEY || YOUTUBE_API_KEY === "PASTE_YOUR_API_KEY_HERE") {
     return { error: "Add your YouTube API key at the top of the script to load movies." };
   }
+
+  const cached = getCache(query);
+  if (cached) {
+    return { items: cached };
+  }
+
   try {
     const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoDuration=long&safeSearch=strict&maxResults=16&q=${encodeURIComponent(query)}&key=${YOUTUBE_API_KEY}`;
     const res = await fetch(url);
@@ -401,6 +437,7 @@ async function fetchMovies(query) {
       const channel = item.snippet && item.snippet.channelTitle ? item.snippet.channelTitle : "";
       return !containsBlockedWord(title) && !containsBlockedWord(channel);
     });
+    setCache(query, safeItems);
     return { items: safeItems };
   } catch (err) {
     return { error: "Something went wrong. Check your connection and try again." };
