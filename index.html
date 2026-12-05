@@ -6,24 +6,105 @@
 <title>CineStream</title>
 <style>
   :root {
-    --bg: #0f0f14;
-    --bg-card: #1a1a22;
-    --accent: #e63946;
-    --text: #f2f2f2;
-    --text-dim: #9a9aa5;
+    --bg: #0a0514;
+    --bg-elevated: #15102a;
+    --bg-card: #1c1534;
+    --accent: #a855f7;
+    --accent2: #ec4899;
+    --text: #f5f3fa;
+    --text-dim: #9a92b5;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     background: var(--bg);
     color: var(--text);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    overflow-x: hidden;
   }
+
+  /* ===== Splash screen ===== */
+  #splash {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    text-align: center;
+    padding: 60px 24px 70px;
+    background:
+      radial-gradient(ellipse 90% 60% at 15% 10%, rgba(236,72,153,0.35), transparent 60%),
+      radial-gradient(ellipse 80% 60% at 85% 90%, rgba(168,85,247,0.35), transparent 60%),
+      #07030f;
+    overflow: hidden;
+  }
+  #splash::before, #splash::after {
+    content: "";
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(60px);
+    opacity: 0.5;
+  }
+  #splash::before {
+    width: 320px; height: 320px;
+    background: radial-gradient(circle, var(--accent2), transparent 70%);
+    top: -80px; left: -100px;
+  }
+  #splash::after {
+    width: 380px; height: 380px;
+    background: radial-gradient(circle, var(--accent), transparent 70%);
+    bottom: -120px; right: -120px;
+  }
+  .splash-content { position: relative; z-index: 2; }
+  .splash-logo {
+    font-size: 44px;
+    font-weight: 900;
+    letter-spacing: 0.5px;
+    background: linear-gradient(90deg, #fff, #e9d5ff);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    margin-bottom: 10px;
+  }
+  .splash-tagline {
+    font-size: 13px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 40px;
+  }
+  .splash-btn {
+    display: inline-block;
+    padding: 16px 48px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.4);
+    background: rgba(255,255,255,0.06);
+    color: #fff;
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 0 30px rgba(168,85,247,0.5);
+  }
+  .splash-copyright {
+    position: absolute;
+    bottom: 18px;
+    left: 0; right: 0;
+    text-align: center;
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+
+  /* ===== App shell ===== */
+  #app { display: none; padding-bottom: 76px; }
+  #app.visible { display: block; }
+
   header {
     display: flex;
     align-items: center;
     justify-content: space-between;
     padding: 16px 20px;
-    background: #15151c;
+    background: linear-gradient(180deg, #140c27, rgba(20,12,39,0));
     position: sticky;
     top: 0;
     z-index: 10;
@@ -33,8 +114,11 @@
   .logo {
     font-size: 22px;
     font-weight: 800;
-    color: var(--accent);
     letter-spacing: 0.5px;
+    background: linear-gradient(90deg, var(--accent2), var(--accent));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
   }
   .search-bar {
     flex: 1;
@@ -45,41 +129,52 @@
   .search-bar input {
     flex: 1;
     padding: 10px 14px;
-    border: none;
-    border-radius: 6px 0 0 6px;
-    background: #24242e;
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 999px 0 0 999px;
+    background: var(--bg-elevated);
     color: var(--text);
     outline: none;
     font-size: 15px;
   }
   .search-bar button {
-    padding: 10px 18px;
+    padding: 10px 20px;
     border: none;
-    border-radius: 0 6px 6px 0;
-    background: var(--accent);
+    border-radius: 0 999px 999px 0;
+    background: linear-gradient(90deg, var(--accent2), var(--accent));
     color: white;
     font-weight: 600;
     cursor: pointer;
   }
-  main { padding: 20px; max-width: 1200px; margin: 0 auto; }
+
+  main { padding: 10px 0 20px; max-width: 1200px; margin: 0 auto; }
+
+  .row-section { margin-bottom: 28px; }
   h2.section-title {
-    font-size: 18px;
-    margin: 24px 0 14px;
+    font-size: 17px;
+    font-weight: 700;
+    margin: 0 20px 12px;
     color: var(--text);
-    border-left: 4px solid var(--accent);
-    padding-left: 10px;
   }
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-    gap: 16px;
+  .row-scroll {
+    display: flex;
+    gap: 14px;
+    overflow-x: auto;
+    padding: 2px 20px 6px;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
   }
+  .row-scroll::-webkit-scrollbar { display: none; }
+
   .card {
+    flex: 0 0 auto;
+    width: 130px;
     background: var(--bg-card);
-    border-radius: 10px;
+    border-radius: 12px;
     overflow: hidden;
     cursor: pointer;
+    scroll-snap-align: start;
     transition: transform 0.15s ease;
+    border: 1px solid rgba(255,255,255,0.05);
   }
   .card:hover { transform: translateY(-4px); }
   .card img {
@@ -87,11 +182,11 @@
     aspect-ratio: 2/3;
     object-fit: cover;
     display: block;
-    background: #222;
+    background: #241a3d;
   }
-  .card .info { padding: 8px 10px; }
+  .card .info { padding: 8px 9px; }
   .card .title {
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 600;
     line-height: 1.3;
     display: -webkit-box;
@@ -100,20 +195,47 @@
     overflow: hidden;
   }
   .card .channel {
-    font-size: 11px;
+    font-size: 10.5px;
     color: var(--text-dim);
     margin-top: 2px;
   }
   .empty, .loading {
     color: var(--text-dim);
-    padding: 40px 0;
+    padding: 40px 20px;
     text-align: center;
   }
+
+  /* ===== Bottom nav ===== */
+  #bottomNav {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    display: flex;
+    background: #120b22;
+    border-top: 1px solid rgba(255,255,255,0.06);
+    z-index: 50;
+  }
+  #bottomNav button {
+    flex: 1;
+    background: none;
+    border: none;
+    color: var(--text-dim);
+    font-size: 11px;
+    padding: 10px 0 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+  }
+  #bottomNav button .icon { font-size: 19px; }
+  #bottomNav button.active { color: var(--accent2); }
+
+  /* ===== Watch modal ===== */
   #watchModal {
     display: none;
     position: fixed;
     inset: 0;
-    background: rgba(0,0,0,0.9);
+    background: rgba(5,2,12,0.95);
     z-index: 100;
     align-items: center;
     justify-content: center;
@@ -126,8 +248,9 @@
     width: 100%;
     padding-top: 56.25%;
     background: black;
-    border-radius: 8px;
+    border-radius: 10px;
     overflow: hidden;
+    box-shadow: 0 0 40px rgba(168,85,247,0.3);
   }
   .player-aspect iframe {
     position: absolute;
@@ -137,11 +260,11 @@
   }
   .close-btn {
     margin-top: 12px;
-    background: var(--accent);
+    background: linear-gradient(90deg, var(--accent2), var(--accent));
     color: white;
     border: none;
     padding: 10px 20px;
-    border-radius: 6px;
+    border-radius: 999px;
     font-weight: 600;
     cursor: pointer;
     float: right;
@@ -156,30 +279,46 @@
     text-align: center;
     color: var(--text-dim);
     font-size: 12px;
-    padding: 30px 20px;
+    padding: 20px 20px 10px;
   }
 </style>
 </head>
 <body>
 
-<header>
-  <div class="logo">CineStream</div>
-  <form class="search-bar" id="searchForm">
-    <input type="text" id="searchInput" placeholder="Search movies on YouTube...">
-    <button type="submit">Search</button>
-  </form>
-</header>
-
-<main>
-  <h2 class="section-title" id="sectionTitle">Full Movies</h2>
-  <div class="grid" id="grid">
-    <div class="loading">Loading...</div>
+<div id="splash">
+  <div class="splash-content">
+    <div class="splash-logo">CineStream</div>
+    <div class="splash-tagline">Stream Your Tomorrow</div>
+    <button class="splash-btn" id="getStartedBtn">Get Started</button>
   </div>
-</main>
+  <div class="splash-copyright">© Copyright 2026. All Rights Reserved.</div>
+</div>
 
-<footer>
-  CineStream plays videos through YouTube's own player. All content belongs to its original uploaders.
-</footer>
+<div id="app">
+  <header>
+    <div class="logo">CineStream</div>
+    <form class="search-bar" id="searchForm">
+      <input type="text" id="searchInput" placeholder="Search movies...">
+      <button type="submit">Search</button>
+    </form>
+  </header>
+
+  <main id="rowsContainer">
+    <div class="loading">Loading...</div>
+  </main>
+
+  <footer>
+    CineStream plays videos through YouTube's own player. All content belongs to its original uploaders.
+  </footer>
+</div>
+
+<div id="bottomNav">
+  <button class="active" data-cat="home"><span class="icon">🏠</span>Home</button>
+  <button data-cat="action"><span class="icon">🎬</span>Action</button>
+  <button data-cat="comedy"><span class="icon">😂</span>Comedy</button>
+  <button data-cat="nollywood"><span class="icon">🎭</span>Nollywood</button>
+  <button data-cat="search"><span class="icon">🔍</span>Search</button>
+</div>
 
 <div id="watchModal">
   <div class="player-wrap">
@@ -192,57 +331,120 @@
 </div>
 
 <script>
-// ===== Paste your YouTube Data API key below =====
-// Get one free at console.cloud.google.com (YouTube Data API v3 → Credentials → API key)
+// ===== Your YouTube Data API key =====
 // IMPORTANT: restrict this key to your website's domain before publishing
 const YOUTUBE_API_KEY = "AIzaSyCS1QH0JOo_wq9uJxa6VzGkXSDXyVDdhlg";
-const DEFAULT_QUERY = "full movie";
-// ===================================================
+// ======================================
 
-const grid = document.getElementById("grid");
-const sectionTitle = document.getElementById("sectionTitle");
+const splash = document.getElementById("splash");
+const app = document.getElementById("app");
+const getStartedBtn = document.getElementById("getStartedBtn");
+const rowsContainer = document.getElementById("rowsContainer");
 const searchForm = document.getElementById("searchForm");
 const searchInput = document.getElementById("searchInput");
 const watchModal = document.getElementById("watchModal");
 const playerFrame = document.getElementById("playerFrame");
 const watchTitle = document.getElementById("watchTitle");
+const bottomNav = document.getElementById("bottomNav");
 
-function renderLoading() {
-  grid.innerHTML = '<div class="loading">Loading...</div>';
-}
+getStartedBtn.addEventListener("click", () => {
+  splash.style.display = "none";
+  app.classList.add("visible");
+  loadHome();
+});
 
-function renderEmpty(message) {
-  grid.innerHTML = `<div class="empty">${message}</div>`;
-}
+const HOME_ROWS = [
+  { title: "Trending Now", query: "new movie 2026 full movie" },
+  { title: "Nollywood Movies", query: "Nollywood full movie" },
+  { title: "Action & Adventure", query: "action full movie" },
+  { title: "Comedy", query: "comedy full movie" },
+];
 
-function renderResults(items) {
-  if (!items || items.length === 0) {
-    renderEmpty("No results found. Try a different search.");
-    return;
-  }
-  grid.innerHTML = "";
-  items.forEach((item) => {
-    const videoId = item.id.videoId;
-    if (!videoId) return;
-    const snippet = item.snippet;
-    const card = document.createElement("div");
-    card.className = "card";
-    card.innerHTML = `
-      <img src="${snippet.thumbnails.medium.url}" alt="${escapeHtml(snippet.title)}" loading="lazy">
-      <div class="info">
-        <div class="title">${escapeHtml(snippet.title)}</div>
-        <div class="channel">${escapeHtml(snippet.channelTitle)}</div>
-      </div>
-    `;
-    card.addEventListener("click", () => openWatch(videoId, snippet.title));
-    grid.appendChild(card);
-  });
-}
+const CATEGORY_QUERIES = {
+  action: "action full movie",
+  comedy: "comedy full movie",
+  nollywood: "Nollywood full movie",
+};
 
 function escapeHtml(str) {
   const div = document.createElement("div");
   div.textContent = str || "";
   return div.innerHTML;
+}
+
+async function fetchMovies(query) {
+  if (!YOUTUBE_API_KEY || YOUTUBE_API_KEY === "PASTE_YOUR_API_KEY_HERE") {
+    return { error: "Add your YouTube API key at the top of the script to load movies." };
+  }
+  try {
+    const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoDuration=long&maxResults=16&q=${encodeURIComponent(query)}&key=${YOUTUBE_API_KEY}`;
+    const res = await fetch(url);
+    const data = await res.json();
+    if (data.error) return { error: data.error.message };
+    return { items: data.items || [] };
+  } catch (err) {
+    return { error: "Something went wrong. Check your connection and try again." };
+  }
+}
+
+function buildRowHTML(title, items) {
+  if (!items || items.length === 0) {
+    return `<div class="row-section"><h2 class="section-title">${escapeHtml(title)}</h2><div class="empty">No results.</div></div>`;
+  }
+  const cards = items
+    .filter((item) => item.id.videoId)
+    .map((item) => {
+      const videoId = item.id.videoId;
+      const snippet = item.snippet;
+      return `
+        <div class="card" data-video-id="${videoId}" data-title="${escapeHtml(snippet.title)}">
+          <img src="${snippet.thumbnails.medium.url}" alt="${escapeHtml(snippet.title)}" loading="lazy">
+          <div class="info">
+            <div class="title">${escapeHtml(snippet.title)}</div>
+            <div class="channel">${escapeHtml(snippet.channelTitle)}</div>
+          </div>
+        </div>`;
+    })
+    .join("");
+  return `
+    <div class="row-section">
+      <h2 class="section-title">${escapeHtml(title)}</h2>
+      <div class="row-scroll">${cards}</div>
+    </div>`;
+}
+
+function attachCardListeners() {
+  document.querySelectorAll(".card").forEach((card) => {
+    card.addEventListener("click", () => {
+      openWatch(card.dataset.videoId, card.dataset.title);
+    });
+  });
+}
+
+async function loadHome() {
+  rowsContainer.innerHTML = '<div class="loading">Loading movies...</div>';
+  const results = await Promise.all(HOME_ROWS.map((row) => fetchMovies(row.query)));
+  if (results[0] && results[0].error) {
+    rowsContainer.innerHTML = `<div class="empty">${escapeHtml(results[0].error)}</div>`;
+    return;
+  }
+  let html = "";
+  HOME_ROWS.forEach((row, i) => {
+    html += buildRowHTML(row.title, results[i].items);
+  });
+  rowsContainer.innerHTML = html;
+  attachCardListeners();
+}
+
+async function loadCategory(title, query) {
+  rowsContainer.innerHTML = '<div class="loading">Loading...</div>';
+  const result = await fetchMovies(query);
+  if (result.error) {
+    rowsContainer.innerHTML = `<div class="empty">${escapeHtml(result.error)}</div>`;
+    return;
+  }
+  rowsContainer.innerHTML = buildRowHTML(title, result.items);
+  attachCardListeners();
 }
 
 function openWatch(videoId, title) {
@@ -256,38 +458,38 @@ function closeWatch() {
   watchModal.classList.remove("open");
 }
 
-async function searchMovies(query) {
-  if (!YOUTUBE_API_KEY || YOUTUBE_API_KEY === "PASTE_YOUR_API_KEY_HERE") {
-    renderEmpty("Add your YouTube API key at the top of the script to load movies.");
-    return;
-  }
-  renderLoading();
-  sectionTitle.textContent = `Results for "${query}"`;
-  try {
-    const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoDuration=long&maxResults=24&q=${encodeURIComponent(query)}&key=${YOUTUBE_API_KEY}`;
-    const res = await fetch(url);
-    const data = await res.json();
-    if (data.error) {
-      renderEmpty("Couldn't load videos: " + data.error.message);
-      return;
-    }
-    renderResults(data.items);
-  } catch (err) {
-    renderEmpty("Something went wrong. Check your connection and try again.");
-  }
-}
-
 searchForm.addEventListener("submit", (e) => {
   e.preventDefault();
   const q = searchInput.value.trim();
-  if (q) searchMovies(q);
+  if (q) {
+    setActiveNav("search");
+    loadCategory(`Results for "${q}"`, q);
+  }
+});
+
+function setActiveNav(cat) {
+  bottomNav.querySelectorAll("button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.cat === cat);
+  });
+}
+
+bottomNav.addEventListener("click", (e) => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  const cat = btn.dataset.cat;
+  setActiveNav(cat);
+  if (cat === "home") {
+    loadHome();
+  } else if (cat === "search") {
+    searchInput.focus();
+  } else if (CATEGORY_QUERIES[cat]) {
+    loadCategory(btn.textContent.trim(), CATEGORY_QUERIES[cat]);
+  }
 });
 
 watchModal.addEventListener("click", (e) => {
   if (e.target === watchModal) closeWatch();
 });
-
-searchMovies(DEFAULT_QUERY);
 </script>
 </body>
 </html>
