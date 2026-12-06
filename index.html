@@ -368,11 +368,7 @@ getStartedBtn.addEventListener("click", () => {
 });
 
 const HOME_ROWS = [
-  { title: "Trending Now", query: "new movie 2026 full movie" },
   { title: "Christian Movies", query: "Christian full movie" },
-  { title: "Nollywood Movies", query: "Nollywood full movie" },
-  { title: "Action & Adventure", query: "action full movie" },
-  { title: "Comedy", query: "comedy full movie" },
 ];
 
 const CATEGORY_QUERIES = {
@@ -431,9 +427,11 @@ function setCache(query, items) {
   }
 }
 
+const FRIENDLY_ERROR = "We are unavailable for now, please wait.";
+
 async function fetchMovies(query) {
   if (!YOUTUBE_API_KEY || YOUTUBE_API_KEY === "PASTE_YOUR_API_KEY_HERE") {
-    return { error: "Add your YouTube API key at the top of the script to load movies." };
+    return { error: FRIENDLY_ERROR };
   }
 
   const cached = getCache(query);
@@ -445,7 +443,7 @@ async function fetchMovies(query) {
     const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoDuration=long&safeSearch=strict&maxResults=16&q=${encodeURIComponent(query)}&key=${YOUTUBE_API_KEY}`;
     const res = await fetch(url);
     const data = await res.json();
-    if (data.error) return { error: data.error.message };
+    if (data.error) return { error: FRIENDLY_ERROR };
     const safeItems = (data.items || []).filter((item) => {
       const title = item.snippet && item.snippet.title ? item.snippet.title : "";
       const channel = item.snippet && item.snippet.channelTitle ? item.snippet.channelTitle : "";
@@ -454,7 +452,7 @@ async function fetchMovies(query) {
     setCache(query, safeItems);
     return { items: safeItems };
   } catch (err) {
-    return { error: "Something went wrong. Check your connection and try again." };
+    return { error: FRIENDLY_ERROR };
   }
 }
 
@@ -468,7 +466,7 @@ function buildRowHTML(title, items) {
       const videoId = item.id.videoId;
       const snippet = item.snippet;
       return `
-        <div class="card" data-video-id="${videoId}" data-title="${escapeHtml(snippet.title)}">
+        <div class="card" data-video-id="${videoId}" data-title="${escapeHtml(snippet.title)}" data-thumb="${snippet.thumbnails.medium.url}" data-channel="${escapeHtml(snippet.channelTitle)}">
           <img src="${snippet.thumbnails.medium.url}" alt="${escapeHtml(snippet.title)}" loading="lazy">
           <div class="info">
             <div class="title">${escapeHtml(snippet.title)}</div>
@@ -487,9 +485,55 @@ function buildRowHTML(title, items) {
 function attachCardListeners() {
   document.querySelectorAll(".card").forEach((card) => {
     card.addEventListener("click", () => {
-      openWatch(card.dataset.videoId, card.dataset.title);
+      openWatch(card.dataset.videoId, card.dataset.title, card.dataset.thumb, card.dataset.channel);
     });
   });
+}
+
+// ===== Continue Watching (so someone can get back to a movie fast,
+// but the movie itself still has to stream fresh — nothing is downloaded) =====
+const WATCHED_KEY = "cinestream_continue_watching";
+const WATCHED_MAX = 10;
+
+function getWatched() {
+  try {
+    return JSON.parse(localStorage.getItem(WATCHED_KEY)) || [];
+  } catch (err) {
+    return [];
+  }
+}
+
+function addWatched(videoId, title, thumb, channel) {
+  try {
+    let list = getWatched().filter((m) => m.videoId !== videoId);
+    list.unshift({ videoId, title, thumb, channel });
+    if (list.length > WATCHED_MAX) list = list.slice(0, WATCHED_MAX);
+    localStorage.setItem(WATCHED_KEY, JSON.stringify(list));
+  } catch (err) {
+    // storage full or unavailable — not critical
+  }
+}
+
+function buildContinueWatchingHTML() {
+  const list = getWatched();
+  if (list.length === 0) return "";
+  const cards = list
+    .map(
+      (m) => `
+        <div class="card" data-video-id="${m.videoId}" data-title="${escapeHtml(m.title)}" data-thumb="${m.thumb}" data-channel="${escapeHtml(m.channel || "")}">
+          <img src="${m.thumb}" alt="${escapeHtml(m.title)}" loading="lazy">
+          <div class="info">
+            <div class="title">${escapeHtml(m.title)}</div>
+            <div class="channel">${escapeHtml(m.channel || "")}</div>
+          </div>
+        </div>`
+    )
+    .join("");
+  return `
+    <div class="row-section">
+      <h2 class="section-title">Continue Watching</h2>
+      <div class="row-scroll">${cards}</div>
+    </div>`;
 }
 
 async function loadHome() {
@@ -499,7 +543,7 @@ async function loadHome() {
     rowsContainer.innerHTML = `<div class="empty">${escapeHtml(results[0].error)}</div>`;
     return;
   }
-  let html = "";
+  let html = buildContinueWatchingHTML();
   HOME_ROWS.forEach((row, i) => {
     html += buildRowHTML(row.title, results[i].items);
   });
@@ -518,7 +562,7 @@ async function loadCategory(title, query) {
   attachCardListeners();
 }
 
-function openWatch(videoId, title) {
+function openWatch(videoId, title, thumb, channel) {
   if (!navigator.onLine) {
     alert("You're offline right now. Connect to the internet to watch this movie.");
     return;
@@ -526,6 +570,7 @@ function openWatch(videoId, title) {
   playerFrame.src = `https://www.youtube.com/embed/${videoId}?autoplay=1`;
   watchTitle.textContent = title;
   watchModal.classList.add("open");
+  addWatched(videoId, title, thumb, channel);
 }
 
 const offlineBanner = document.getElementById("offlineBanner");
