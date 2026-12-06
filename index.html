@@ -148,13 +148,15 @@
 
   main { padding: 10px 0 20px; max-width: 1200px; margin: 0 auto; }
 
-  .row-section { margin-bottom: 28px; }
+  .row-section { margin-bottom: 22px; }
   h2.section-title {
     font-size: 17px;
     font-weight: 700;
     margin: 0 20px 12px;
     color: var(--text);
   }
+
+  /* Horizontal shelf — used only for Continue Watching */
   .row-scroll {
     display: flex;
     gap: 14px;
@@ -165,17 +167,23 @@
   }
   .row-scroll::-webkit-scrollbar { display: none; }
 
+  /* Vertical feed grid — used for the main movie list, scrolls down the page */
+  .grid-feed {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 16px;
+    padding: 2px 20px 6px;
+  }
+
   .card {
-    flex: 0 0 auto;
-    width: 130px;
     background: var(--bg-card);
     border-radius: 12px;
     overflow: hidden;
     cursor: pointer;
-    scroll-snap-align: start;
     transition: transform 0.15s ease;
     border: 1px solid rgba(255,255,255,0.05);
   }
+  .row-scroll .card { flex: 0 0 auto; width: 130px; scroll-snap-align: start; }
   .card:hover { transform: translateY(-4px); }
   .card img {
     width: 100%;
@@ -203,6 +211,12 @@
     color: var(--text-dim);
     padding: 40px 20px;
     text-align: center;
+  }
+  #loadMoreIndicator {
+    padding: 20px;
+    text-align: center;
+    color: var(--text-dim);
+    font-size: 13px;
   }
 
   /* ===== Bottom nav ===== */
@@ -317,8 +331,13 @@
     </form>
   </header>
 
-  <main id="rowsContainer">
-    <div class="loading">Loading...</div>
+  <main>
+    <div id="continueWatchingSection"></div>
+    <div class="row-section">
+      <h2 class="section-title" id="feedTitle">Christian Movies</h2>
+      <div class="grid-feed" id="movieGrid"></div>
+      <div id="loadMoreIndicator" style="display:none;">Loading more...</div>
+    </div>
   </main>
 
   <footer>
@@ -350,10 +369,15 @@
 const YOUTUBE_API_KEY = "AIzaSyCS1QH0JOo_wq9uJxa6VzGkXSDXyVDdhlg";
 // ======================================
 
+const FRIENDLY_ERROR = "We are unavailable for now, please wait.";
+
 const splash = document.getElementById("splash");
 const app = document.getElementById("app");
 const getStartedBtn = document.getElementById("getStartedBtn");
-const rowsContainer = document.getElementById("rowsContainer");
+const feedTitle = document.getElementById("feedTitle");
+const movieGrid = document.getElementById("movieGrid");
+const loadMoreIndicator = document.getElementById("loadMoreIndicator");
+const continueWatchingSection = document.getElementById("continueWatchingSection");
 const searchForm = document.getElementById("searchForm");
 const searchInput = document.getElementById("searchInput");
 const watchModal = document.getElementById("watchModal");
@@ -364,18 +388,13 @@ const bottomNav = document.getElementById("bottomNav");
 getStartedBtn.addEventListener("click", () => {
   splash.style.display = "none";
   app.classList.add("visible");
-  loadHome();
+  showHome();
 });
 
-const HOME_ROWS = [
-  { title: "Christian Movies", query: "Christian full movie" },
-];
-
 const CATEGORY_QUERIES = {
-  action: "action full movie",
-  comedy: "comedy full movie",
-  nollywood: "Nollywood full movie",
   christian: "Christian full movie",
+  action: "action full movie",
+  nollywood: "Nollywood full movie",
 };
 
 // ===== Family-safe filter =====
@@ -398,97 +417,141 @@ function escapeHtml(str) {
 }
 
 // ===== Local cache =====
-// Keeps results in the browser for a few hours so reopening the app, or
-// several family members browsing the same categories, doesn't burn through
-// the API's daily free quota.
+// Keeps pages of results in the browser for a few hours so scrolling,
+// reopening the app, or several family members browsing the same category
+// doesn't burn through the API's daily free quota.
 const CACHE_PREFIX = "cinestream_cache_";
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 
-function getCache(query) {
+function cacheKey(query, pageToken) {
+  return CACHE_PREFIX + query.toLowerCase() + "::" + (pageToken || "first");
+}
+
+function getCache(query, pageToken) {
   try {
-    const raw = localStorage.getItem(CACHE_PREFIX + query.toLowerCase());
+    const raw = localStorage.getItem(cacheKey(query, pageToken));
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (Date.now() - parsed.time > CACHE_TTL_MS) return null;
-    return parsed.items;
+    return parsed.data;
   } catch (err) {
     return null;
   }
 }
 
-function setCache(query, items) {
+function setCache(query, pageToken, data) {
   try {
-    localStorage.setItem(
-      CACHE_PREFIX + query.toLowerCase(),
-      JSON.stringify({ time: Date.now(), items })
-    );
+    localStorage.setItem(cacheKey(query, pageToken), JSON.stringify({ time: Date.now(), data }));
   } catch (err) {
     // storage full or unavailable — safe to ignore, it just won't cache
   }
 }
 
-const FRIENDLY_ERROR = "We are unavailable for now, please wait.";
-
-async function fetchMovies(query) {
+// Fetches one page of movies for a query. Pass a pageToken to get the next page.
+async function fetchMoviesPage(query, pageToken) {
   if (!YOUTUBE_API_KEY || YOUTUBE_API_KEY === "PASTE_YOUR_API_KEY_HERE") {
     return { error: FRIENDLY_ERROR };
   }
 
-  const cached = getCache(query);
-  if (cached) {
-    return { items: cached };
-  }
+  const cached = getCache(query, pageToken);
+  if (cached) return cached;
 
   try {
-    const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoDuration=long&safeSearch=strict&maxResults=16&q=${encodeURIComponent(query)}&key=${YOUTUBE_API_KEY}`;
+    let url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoDuration=long&safeSearch=strict&maxResults=16&q=${encodeURIComponent(query)}&key=${YOUTUBE_API_KEY}`;
+    if (pageToken) url += `&pageToken=${pageToken}`;
     const res = await fetch(url);
     const data = await res.json();
     if (data.error) return { error: FRIENDLY_ERROR };
     const safeItems = (data.items || []).filter((item) => {
       const title = item.snippet && item.snippet.title ? item.snippet.title : "";
       const channel = item.snippet && item.snippet.channelTitle ? item.snippet.channelTitle : "";
-      return !containsBlockedWord(title) && !containsBlockedWord(channel);
+      return item.id.videoId && !containsBlockedWord(title) && !containsBlockedWord(channel);
     });
-    setCache(query, safeItems);
-    return { items: safeItems };
+    const result = { items: safeItems, nextPageToken: data.nextPageToken || null };
+    setCache(query, pageToken, result);
+    return result;
   } catch (err) {
     return { error: FRIENDLY_ERROR };
   }
 }
 
-function buildRowHTML(title, items) {
-  if (!items || items.length === 0) {
-    return `<div class="row-section"><h2 class="section-title">${escapeHtml(title)}</h2><div class="empty">No results.</div></div>`;
-  }
-  const cards = items
-    .filter((item) => item.id.videoId)
-    .map((item) => {
-      const videoId = item.id.videoId;
-      const snippet = item.snippet;
-      return `
-        <div class="card" data-video-id="${videoId}" data-title="${escapeHtml(snippet.title)}" data-thumb="${snippet.thumbnails.medium.url}" data-channel="${escapeHtml(snippet.channelTitle)}">
-          <img src="${snippet.thumbnails.medium.url}" alt="${escapeHtml(snippet.title)}" loading="lazy">
-          <div class="info">
-            <div class="title">${escapeHtml(snippet.title)}</div>
-            <div class="channel">${escapeHtml(snippet.channelTitle)}</div>
-          </div>
-        </div>`;
-    })
-    .join("");
+function cardHTML(item) {
+  const videoId = item.id.videoId;
+  const snippet = item.snippet;
   return `
-    <div class="row-section">
-      <h2 class="section-title">${escapeHtml(title)}</h2>
-      <div class="row-scroll">${cards}</div>
+    <div class="card" data-video-id="${videoId}" data-title="${escapeHtml(snippet.title)}" data-thumb="${snippet.thumbnails.medium.url}" data-channel="${escapeHtml(snippet.channelTitle)}">
+      <img src="${snippet.thumbnails.medium.url}" alt="${escapeHtml(snippet.title)}" loading="lazy">
+      <div class="info">
+        <div class="title">${escapeHtml(snippet.title)}</div>
+        <div class="channel">${escapeHtml(snippet.channelTitle)}</div>
+      </div>
     </div>`;
 }
 
-function attachCardListeners() {
-  document.querySelectorAll(".card").forEach((card) => {
-    card.addEventListener("click", () => {
-      openWatch(card.dataset.videoId, card.dataset.title, card.dataset.thumb, card.dataset.channel);
-    });
-  });
+// ===== Infinite scroll feed state =====
+let feedQuery = null;
+let feedNextToken = null;
+let feedLoading = false;
+let feedDone = false;
+
+async function startFeed(title, query) {
+  feedQuery = query;
+  feedNextToken = null;
+  feedDone = false;
+  feedLoading = true;
+  feedTitle.textContent = title;
+  movieGrid.innerHTML = '<div class="loading">Loading...</div>';
+  loadMoreIndicator.style.display = "none";
+
+  const result = await fetchMoviesPage(query, null);
+  feedLoading = false;
+
+  if (result.error) {
+    movieGrid.innerHTML = `<div class="empty">${escapeHtml(result.error)}</div>`;
+    feedDone = true;
+    return;
+  }
+  if (!result.items || result.items.length === 0) {
+    movieGrid.innerHTML = `<div class="empty">No results found.</div>`;
+    feedDone = true;
+    return;
+  }
+  movieGrid.innerHTML = result.items.map(cardHTML).join("");
+  feedNextToken = result.nextPageToken;
+  if (!feedNextToken) feedDone = true;
 }
+
+async function loadMoreFeed() {
+  if (feedLoading || feedDone || !feedQuery || !feedNextToken) return;
+  feedLoading = true;
+  loadMoreIndicator.style.display = "block";
+  loadMoreIndicator.textContent = "Loading more...";
+
+  const result = await fetchMoviesPage(feedQuery, feedNextToken);
+  feedLoading = false;
+
+  if (result.error || !result.items) {
+    loadMoreIndicator.style.display = "none";
+    feedDone = true;
+    return;
+  }
+  movieGrid.insertAdjacentHTML("beforeend", result.items.map(cardHTML).join(""));
+  feedNextToken = result.nextPageToken;
+  loadMoreIndicator.style.display = "none";
+  if (!feedNextToken) feedDone = true;
+}
+
+window.addEventListener("scroll", () => {
+  const nearBottom = window.innerHeight + window.scrollY >= document.body.offsetHeight - 400;
+  if (nearBottom) loadMoreFeed();
+});
+
+// Click handling for movie cards — delegated, so it works for cards added later too.
+movieGrid.addEventListener("click", (e) => {
+  const card = e.target.closest(".card");
+  if (!card) return;
+  openWatch(card.dataset.videoId, card.dataset.title, card.dataset.thumb, card.dataset.channel);
+});
 
 // ===== Continue Watching (so someone can get back to a movie fast,
 // but the movie itself still has to stream fresh — nothing is downloaded) =====
@@ -509,14 +572,18 @@ function addWatched(videoId, title, thumb, channel) {
     list.unshift({ videoId, title, thumb, channel });
     if (list.length > WATCHED_MAX) list = list.slice(0, WATCHED_MAX);
     localStorage.setItem(WATCHED_KEY, JSON.stringify(list));
+    if (continueWatchingSection.innerHTML) renderContinueWatching();
   } catch (err) {
     // storage full or unavailable — not critical
   }
 }
 
-function buildContinueWatchingHTML() {
+function renderContinueWatching() {
   const list = getWatched();
-  if (list.length === 0) return "";
+  if (list.length === 0) {
+    continueWatchingSection.innerHTML = "";
+    return;
+  }
   const cards = list
     .map(
       (m) => `
@@ -529,37 +596,22 @@ function buildContinueWatchingHTML() {
         </div>`
     )
     .join("");
-  return `
+  continueWatchingSection.innerHTML = `
     <div class="row-section">
       <h2 class="section-title">Continue Watching</h2>
       <div class="row-scroll">${cards}</div>
     </div>`;
 }
 
-async function loadHome() {
-  rowsContainer.innerHTML = '<div class="loading">Loading movies...</div>';
-  const results = await Promise.all(HOME_ROWS.map((row) => fetchMovies(row.query)));
-  if (results[0] && results[0].error) {
-    rowsContainer.innerHTML = `<div class="empty">${escapeHtml(results[0].error)}</div>`;
-    return;
-  }
-  let html = buildContinueWatchingHTML();
-  HOME_ROWS.forEach((row, i) => {
-    html += buildRowHTML(row.title, results[i].items);
-  });
-  rowsContainer.innerHTML = html;
-  attachCardListeners();
-}
+continueWatchingSection.addEventListener("click", (e) => {
+  const card = e.target.closest(".card");
+  if (!card) return;
+  openWatch(card.dataset.videoId, card.dataset.title, card.dataset.thumb, card.dataset.channel);
+});
 
-async function loadCategory(title, query) {
-  rowsContainer.innerHTML = '<div class="loading">Loading...</div>';
-  const result = await fetchMovies(query);
-  if (result.error) {
-    rowsContainer.innerHTML = `<div class="empty">${escapeHtml(result.error)}</div>`;
-    return;
-  }
-  rowsContainer.innerHTML = buildRowHTML(title, result.items);
-  attachCardListeners();
+function showHome() {
+  renderContinueWatching();
+  startFeed("Christian Movies", CATEGORY_QUERIES.christian);
 }
 
 function openWatch(videoId, title, thumb, channel) {
@@ -571,6 +623,11 @@ function openWatch(videoId, title, thumb, channel) {
   watchTitle.textContent = title;
   watchModal.classList.add("open");
   addWatched(videoId, title, thumb, channel);
+}
+
+function closeWatch() {
+  playerFrame.src = "";
+  watchModal.classList.remove("open");
 }
 
 const offlineBanner = document.getElementById("offlineBanner");
@@ -589,22 +646,20 @@ if ("serviceWorker" in navigator) {
   });
 }
 
-function closeWatch() {
-  playerFrame.src = "";
-  watchModal.classList.remove("open");
-}
-
 searchForm.addEventListener("submit", (e) => {
   e.preventDefault();
   const q = searchInput.value.trim();
   if (!q) return;
   setActiveNav("search");
+  continueWatchingSection.innerHTML = "";
   if (containsBlockedWord(q)) {
-    rowsContainer.innerHTML = `<div class="empty">🚫 This search is blocked on this app.</div>`;
+    feedTitle.textContent = "Search";
+    movieGrid.innerHTML = `<div class="empty">🚫 This search is blocked on this app.</div>`;
+    feedDone = true;
     searchInput.value = "";
     return;
   }
-  loadCategory(`Results for "${q}"`, q);
+  startFeed(`Results for "${q}"`, q);
 });
 
 function setActiveNav(cat) {
@@ -619,11 +674,12 @@ bottomNav.addEventListener("click", (e) => {
   const cat = btn.dataset.cat;
   setActiveNav(cat);
   if (cat === "home") {
-    loadHome();
+    showHome();
   } else if (cat === "search") {
     searchInput.focus();
   } else if (CATEGORY_QUERIES[cat]) {
-    loadCategory(btn.textContent.trim(), CATEGORY_QUERIES[cat]);
+    continueWatchingSection.innerHTML = "";
+    startFeed(btn.textContent.trim(), CATEGORY_QUERIES[cat]);
   }
 });
 
