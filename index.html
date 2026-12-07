@@ -170,7 +170,7 @@
   /* Vertical feed grid — used for the main movie list, scrolls down the page */
   .grid-feed {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
     gap: 16px;
     padding: 2px 20px 6px;
   }
@@ -183,11 +183,11 @@
     transition: transform 0.15s ease;
     border: 1px solid rgba(255,255,255,0.05);
   }
-  .row-scroll .card { flex: 0 0 auto; width: 130px; scroll-snap-align: start; }
+  .row-scroll .card { flex: 0 0 auto; width: 170px; scroll-snap-align: start; }
   .card:hover { transform: translateY(-4px); }
   .card img {
     width: 100%;
-    aspect-ratio: 2/3;
+    aspect-ratio: 16/9;
     object-fit: cover;
     display: block;
     background: #241a3d;
@@ -392,7 +392,7 @@ getStartedBtn.addEventListener("click", () => {
 });
 
 const CATEGORY_QUERIES = {
-  christian: "Christian full movie",
+  christian: ["Christian full movie", "AI generated Christian movie"],
   action: "action full movie",
   nollywood: "Nollywood full movie",
 };
@@ -489,56 +489,81 @@ function cardHTML(item) {
 }
 
 // ===== Infinite scroll feed state =====
-let feedQuery = null;
-let feedNextToken = null;
+// A feed can draw from more than one search query at once (e.g. regular
+// Christian movies mixed with AI-generated Christian movies) — results are
+// interleaved so the two kinds show up mixed together, not as two blocks.
+let feedSources = []; // [{ query, nextPageToken, done }]
+let feedRoundRobin = 0;
 let feedLoading = false;
-let feedDone = false;
 
-async function startFeed(title, query) {
-  feedQuery = query;
-  feedNextToken = null;
-  feedDone = false;
+function interleave(groupedItems) {
+  const mixed = [];
+  let i = 0;
+  while (groupedItems.some((g) => g.length)) {
+    const bucket = groupedItems[i % groupedItems.length];
+    if (bucket.length) mixed.push(bucket.shift());
+    i++;
+  }
+  return mixed;
+}
+
+async function startFeed(title, queries) {
+  if (typeof queries === "string") queries = [queries];
+  feedSources = queries.map((q) => ({ query: q, nextPageToken: null, done: false }));
+  feedRoundRobin = 0;
   feedLoading = true;
   feedTitle.textContent = title;
   movieGrid.innerHTML = '<div class="loading">Loading...</div>';
   loadMoreIndicator.style.display = "none";
 
-  const result = await fetchMoviesPage(query, null);
+  const results = await Promise.all(feedSources.map((s) => fetchMoviesPage(s.query, null)));
   feedLoading = false;
 
-  if (result.error) {
-    movieGrid.innerHTML = `<div class="empty">${escapeHtml(result.error)}</div>`;
-    feedDone = true;
+  let anyError = false;
+  const grouped = results.map((result, i) => {
+    if (result.error) {
+      anyError = true;
+      feedSources[i].done = true;
+      return [];
+    }
+    feedSources[i].nextPageToken = result.nextPageToken;
+    if (!result.nextPageToken) feedSources[i].done = true;
+    return result.items || [];
+  });
+
+  const mixed = interleave(grouped);
+  if (mixed.length === 0) {
+    movieGrid.innerHTML = `<div class="empty">${anyError ? FRIENDLY_ERROR : "No results found."}</div>`;
     return;
   }
-  if (!result.items || result.items.length === 0) {
-    movieGrid.innerHTML = `<div class="empty">No results found.</div>`;
-    feedDone = true;
-    return;
-  }
-  movieGrid.innerHTML = result.items.map(cardHTML).join("");
-  feedNextToken = result.nextPageToken;
-  if (!feedNextToken) feedDone = true;
+  movieGrid.innerHTML = mixed.map(cardHTML).join("");
 }
 
 async function loadMoreFeed() {
-  if (feedLoading || feedDone || !feedQuery || !feedNextToken) return;
+  if (feedLoading || feedSources.length === 0) return;
+  const eligible = feedSources.filter((s) => !s.done);
+  if (eligible.length === 0) return;
+
+  const source = eligible[feedRoundRobin % eligible.length];
+  feedRoundRobin++;
+
   feedLoading = true;
   loadMoreIndicator.style.display = "block";
   loadMoreIndicator.textContent = "Loading more...";
 
-  const result = await fetchMoviesPage(feedQuery, feedNextToken);
+  const result = await fetchMoviesPage(source.query, source.nextPageToken);
   feedLoading = false;
+  loadMoreIndicator.style.display = "none";
 
-  if (result.error || !result.items) {
-    loadMoreIndicator.style.display = "none";
-    feedDone = true;
+  if (result.error) {
+    source.done = true;
     return;
   }
-  movieGrid.insertAdjacentHTML("beforeend", result.items.map(cardHTML).join(""));
-  feedNextToken = result.nextPageToken;
-  loadMoreIndicator.style.display = "none";
-  if (!feedNextToken) feedDone = true;
+  source.nextPageToken = result.nextPageToken;
+  if (!result.nextPageToken) source.done = true;
+  if (result.items && result.items.length) {
+    movieGrid.insertAdjacentHTML("beforeend", result.items.map(cardHTML).join(""));
+  }
 }
 
 window.addEventListener("scroll", () => {
