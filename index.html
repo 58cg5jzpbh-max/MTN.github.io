@@ -517,12 +517,16 @@ function cacheKey(query, pageToken, duration) {
   return CACHE_PREFIX + (duration || "long") + "::" + query.toLowerCase() + "::" + (pageToken || "first");
 }
 
-function getCache(query, pageToken, duration) {
+// ignoreTTL: when true, returns the last successful result for this query
+// no matter how old it is — used as a fallback when a fresh fetch fails
+// (e.g. the daily quota ran out), so the page keeps showing real movies
+// instead of an error, until a fetch succeeds again.
+function getCache(query, pageToken, duration, ignoreTTL) {
   try {
     const raw = localStorage.getItem(cacheKey(query, pageToken, duration));
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (Date.now() - parsed.time > CACHE_TTL_MS) return null;
+    if (!ignoreTTL && Date.now() - parsed.time > CACHE_TTL_MS) return null;
     return parsed.data;
   } catch (err) {
     return null;
@@ -553,7 +557,11 @@ async function fetchMoviesPage(query, pageToken, duration) {
     if (pageToken) url += `&pageToken=${pageToken}`;
     const res = await fetch(url);
     const data = await res.json();
-    if (data.error) return { error: FRIENDLY_ERROR };
+    if (data.error) {
+      const stale = getCache(query, pageToken, duration, true);
+      if (stale) return stale;
+      return { error: FRIENDLY_ERROR };
+    }
     const safeItems = (data.items || []).filter((item) => {
       const title = item.snippet && item.snippet.title ? item.snippet.title : "";
       const channel = item.snippet && item.snippet.channelTitle ? item.snippet.channelTitle : "";
@@ -563,6 +571,8 @@ async function fetchMoviesPage(query, pageToken, duration) {
     setCache(query, pageToken, duration, result);
     return result;
   } catch (err) {
+    const stale = getCache(query, pageToken, duration, true);
+    if (stale) return stale;
     return { error: FRIENDLY_ERROR };
   }
 }
