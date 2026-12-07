@@ -308,6 +308,87 @@
     padding: 8px 16px;
   }
   #offlineBanner.show { display: block; }
+
+  /* ===== Reels (short Nollywood clips, swipe to scroll) ===== */
+  #reelsView {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 76px;
+    background: #000;
+    z-index: 40;
+    overflow-y: auto;
+    scroll-snap-type: y mandatory;
+  }
+  #reelsView.visible { display: block; }
+  .reel-item {
+    position: relative;
+    height: 100%;
+    width: 100%;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+    background: #000;
+    overflow: hidden;
+  }
+  .reel-item iframe {
+    position: absolute;
+    top: 50%; left: 50%;
+    width: 100%; height: 100%;
+    min-width: 100%; min-height: 100%;
+    transform: translate(-50%, -50%);
+    border: none;
+    pointer-events: none;
+  }
+  .reel-info {
+    position: absolute;
+    left: 14px;
+    right: 78px;
+    bottom: 28px;
+    color: #fff;
+    text-shadow: 0 1px 6px rgba(0,0,0,0.9);
+    z-index: 2;
+  }
+  .reel-info .title {
+    font-size: 14.5px;
+    font-weight: 700;
+    line-height: 1.3;
+    margin-bottom: 4px;
+  }
+  .reel-info .channel {
+    font-size: 12px;
+    opacity: 0.85;
+  }
+  .reel-side {
+    position: absolute;
+    right: 12px;
+    bottom: 30px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 20px;
+    z-index: 2;
+  }
+  .reel-btn {
+    background: rgba(0,0,0,0.35);
+    border: none;
+    border-radius: 50%;
+    width: 50px; height: 50px;
+    font-size: 23px;
+    color: #fff;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .reel-btn.liked { color: var(--accent2); }
+  .reel-loading, .reel-empty {
+    color: var(--text-dim);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    text-align: center;
+    padding: 0 30px;
+  }
 </style>
 </head>
 <body>
@@ -345,10 +426,12 @@
   </footer>
 </div>
 
+<div id="reelsView"></div>
+
 <div id="bottomNav">
   <button class="active" data-cat="home"><span class="icon">🏠</span>Home</button>
   <button data-cat="christian"><span class="icon">✝️</span>Christian</button>
-  <button data-cat="nollywood"><span class="icon">🎭</span>Nollywood</button>
+  <button data-cat="reels"><span class="icon">▶️</span>Reels</button>
   <button data-cat="action"><span class="icon">🎬</span>Action</button>
   <button data-cat="search"><span class="icon">🔍</span>Search</button>
 </div>
@@ -394,8 +477,15 @@ getStartedBtn.addEventListener("click", () => {
 const CATEGORY_QUERIES = {
   christian: ["Christian full movie", "AI generated Christian movie"],
   action: "action full movie",
-  nollywood: "Nollywood full movie",
 };
+
+// Base searches for the Reels feed (short Nollywood clips, TikTok-style).
+const REEL_BASE_QUERIES = [
+  "Nollywood movie clip",
+  "Nollywood comedy skit",
+  "Nollywood funny scene",
+  "Nollywood movie scene",
+];
 
 // ===== Family-safe filter =====
 // Any search containing one of these words is blocked outright, and every
@@ -423,13 +513,13 @@ function escapeHtml(str) {
 const CACHE_PREFIX = "cinestream_cache_";
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 
-function cacheKey(query, pageToken) {
-  return CACHE_PREFIX + query.toLowerCase() + "::" + (pageToken || "first");
+function cacheKey(query, pageToken, duration) {
+  return CACHE_PREFIX + (duration || "long") + "::" + query.toLowerCase() + "::" + (pageToken || "first");
 }
 
-function getCache(query, pageToken) {
+function getCache(query, pageToken, duration) {
   try {
-    const raw = localStorage.getItem(cacheKey(query, pageToken));
+    const raw = localStorage.getItem(cacheKey(query, pageToken, duration));
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (Date.now() - parsed.time > CACHE_TTL_MS) return null;
@@ -439,25 +529,27 @@ function getCache(query, pageToken) {
   }
 }
 
-function setCache(query, pageToken, data) {
+function setCache(query, pageToken, duration, data) {
   try {
-    localStorage.setItem(cacheKey(query, pageToken), JSON.stringify({ time: Date.now(), data }));
+    localStorage.setItem(cacheKey(query, pageToken, duration), JSON.stringify({ time: Date.now(), data }));
   } catch (err) {
     // storage full or unavailable — safe to ignore, it just won't cache
   }
 }
 
-// Fetches one page of movies for a query. Pass a pageToken to get the next page.
-async function fetchMoviesPage(query, pageToken) {
+// Fetches one page of videos for a query. Pass a pageToken to get the next page.
+// duration: "long" for full movies (the default), "short" for quick clips (Reels).
+async function fetchMoviesPage(query, pageToken, duration) {
+  duration = duration || "long";
   if (!YOUTUBE_API_KEY || YOUTUBE_API_KEY === "PASTE_YOUR_API_KEY_HERE") {
     return { error: FRIENDLY_ERROR };
   }
 
-  const cached = getCache(query, pageToken);
+  const cached = getCache(query, pageToken, duration);
   if (cached) return cached;
 
   try {
-    let url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoDuration=long&safeSearch=strict&maxResults=16&q=${encodeURIComponent(query)}&key=${YOUTUBE_API_KEY}`;
+    let url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoDuration=${duration}&safeSearch=strict&maxResults=16&q=${encodeURIComponent(query)}&key=${YOUTUBE_API_KEY}`;
     if (pageToken) url += `&pageToken=${pageToken}`;
     const res = await fetch(url);
     const data = await res.json();
@@ -468,7 +560,7 @@ async function fetchMoviesPage(query, pageToken) {
       return item.id.videoId && !containsBlockedWord(title) && !containsBlockedWord(channel);
     });
     const result = { items: safeItems, nextPageToken: data.nextPageToken || null };
-    setCache(query, pageToken, result);
+    setCache(query, pageToken, duration, result);
     return result;
   } catch (err) {
     return { error: FRIENDLY_ERROR };
@@ -569,6 +661,175 @@ async function loadMoreFeed() {
 window.addEventListener("scroll", () => {
   const nearBottom = window.innerHeight + window.scrollY >= document.body.offsetHeight - 400;
   if (nearBottom) loadMoreFeed();
+});
+
+// ===== Reels (short Nollywood clips, swipe/scroll to browse) =====
+const reelsView = document.getElementById("reelsView");
+const REEL_LIKES_KEY = "cinestream_reel_likes";
+const REEL_LIKES_MAX = 60;
+
+function getReelLikes() {
+  try {
+    return JSON.parse(localStorage.getItem(REEL_LIKES_KEY)) || [];
+  } catch (err) {
+    return [];
+  }
+}
+
+function isLiked(videoId) {
+  return getReelLikes().some((l) => l.videoId === videoId);
+}
+
+function toggleLike(videoId, channel) {
+  let list = getReelLikes();
+  const already = list.some((l) => l.videoId === videoId);
+  if (already) {
+    list = list.filter((l) => l.videoId !== videoId);
+  } else {
+    list.unshift({ videoId, channel });
+    if (list.length > REEL_LIKES_MAX) list = list.slice(0, REEL_LIKES_MAX);
+  }
+  try {
+    localStorage.setItem(REEL_LIKES_KEY, JSON.stringify(list));
+  } catch (err) {
+    // storage full or unavailable — not critical
+  }
+  return !already;
+}
+
+// Picks the channels someone has liked the most, so future scrolling brings
+// more from those channels mixed in with the general Nollywood clips.
+function getFavoriteChannels(max) {
+  const counts = {};
+  getReelLikes().forEach((l) => {
+    if (!l.channel) return;
+    counts[l.channel] = (counts[l.channel] || 0) + 1;
+  });
+  return Object.keys(counts)
+    .sort((a, b) => counts[b] - counts[a])
+    .slice(0, max);
+}
+
+function buildReelQueries() {
+  const favorites = getFavoriteChannels(3).map((ch) => `${ch} Nollywood`);
+  return REEL_BASE_QUERIES.concat(favorites);
+}
+
+let reelSources = [];
+let reelRoundRobin = 0;
+let reelLoading = false;
+let reelStarted = false;
+let reelObserver = null;
+
+function reelItemHTML(item) {
+  const videoId = item.id.videoId;
+  const snippet = item.snippet;
+  const liked = isLiked(videoId);
+  return `
+    <div class="reel-item" data-video-id="${videoId}">
+      <div class="reel-info">
+        <div class="title">${escapeHtml(snippet.title)}</div>
+        <div class="channel">${escapeHtml(snippet.channelTitle)}</div>
+      </div>
+      <div class="reel-side">
+        <button class="reel-btn like-btn ${liked ? "liked" : ""}" data-video-id="${videoId}" data-channel="${escapeHtml(snippet.channelTitle)}">${liked ? "❤️" : "🤍"}</button>
+      </div>
+    </div>`;
+}
+
+async function startReelFeed() {
+  reelStarted = true;
+  const queries = buildReelQueries();
+  reelSources = queries.map((q) => ({ query: q, nextPageToken: null, done: false }));
+  reelRoundRobin = 0;
+  reelLoading = true;
+  reelsView.innerHTML = '<div class="reel-loading">Loading clips...</div>';
+
+  const results = await Promise.all(reelSources.map((s) => fetchMoviesPage(s.query, null, "short")));
+  reelLoading = false;
+
+  let anyError = false;
+  const grouped = results.map((result, i) => {
+    if (result.error) {
+      anyError = true;
+      reelSources[i].done = true;
+      return [];
+    }
+    reelSources[i].nextPageToken = result.nextPageToken;
+    if (!result.nextPageToken) reelSources[i].done = true;
+    return result.items || [];
+  });
+
+  const mixed = interleave(grouped);
+  if (mixed.length === 0) {
+    reelsView.innerHTML = `<div class="reel-empty">${anyError ? FRIENDLY_ERROR : "No clips found right now."}</div>`;
+    return;
+  }
+  reelsView.innerHTML = mixed.map(reelItemHTML).join("");
+  setupReelObserver();
+}
+
+async function loadMoreReels() {
+  if (reelLoading || reelSources.length === 0) return;
+  const eligible = reelSources.filter((s) => !s.done);
+  if (eligible.length === 0) return;
+
+  const source = eligible[reelRoundRobin % eligible.length];
+  reelRoundRobin++;
+
+  reelLoading = true;
+  const result = await fetchMoviesPage(source.query, source.nextPageToken, "short");
+  reelLoading = false;
+
+  if (result.error) {
+    source.done = true;
+    return;
+  }
+  source.nextPageToken = result.nextPageToken;
+  if (!result.nextPageToken) source.done = true;
+  if (result.items && result.items.length) {
+    reelsView.insertAdjacentHTML("beforeend", result.items.map(reelItemHTML).join(""));
+    observeNewReelItems();
+  }
+}
+
+function setupReelObserver() {
+  if (reelObserver) reelObserver.disconnect();
+  reelObserver = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        const el = entry.target;
+        const videoId = el.dataset.videoId;
+        if (entry.isIntersecting) {
+          if (!el.querySelector("iframe")) {
+            const iframe = document.createElement("iframe");
+            iframe.src = `https://www.youtube.com/embed/${videoId}?autoplay=1&mute=1&playsinline=1&loop=1&playlist=${videoId}&controls=0`;
+            iframe.allow = "autoplay; encrypted-media";
+            el.prepend(iframe);
+          }
+          // near the end of the loaded clips — fetch more
+          if (el === reelsView.lastElementChild) loadMoreReels();
+        } else {
+          const iframe = el.querySelector("iframe");
+          if (iframe) iframe.remove();
+        }
+      });
+    },
+    { root: reelsView, threshold: 0.6 }
+  );
+  observeNewReelItems();
+}
+
+function observeNewReelItems() {
+  reelsView.querySelectorAll(".reel-item").forEach((el) => reelObserver.observe(el));
+}
+
+reelsView.addEventListener("click", (e) => {
+  const btn = e.target.closest(".like-btn");
+  if (!btn) return;
+  const nowLiked = toggleLike(btn.dataset.videoId, btn.dataset.channel);
+  btn.classList.toggle("liked", nowLiked);
+  btn.textContent = nowLiked ? "❤️" : "🤍";
 });
 
 // Click handling for movie cards — delegated, so it works for cards added later too.
@@ -698,6 +959,19 @@ bottomNav.addEventListener("click", (e) => {
   if (!btn) return;
   const cat = btn.dataset.cat;
   setActiveNav(cat);
+
+  if (cat === "reels") {
+    app.classList.remove("visible");
+    reelsView.classList.add("visible");
+    if (!reelStarted) startReelFeed();
+    return;
+  }
+
+  // Leaving Reels for any other tab — stop any playing clip
+  reelsView.classList.remove("visible");
+  reelsView.querySelectorAll("iframe").forEach((f) => f.remove());
+  app.classList.add("visible");
+
   if (cat === "home") {
     showHome();
   } else if (cat === "search") {
