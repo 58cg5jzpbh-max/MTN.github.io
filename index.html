@@ -649,7 +649,7 @@ async function startFeed(title, queries) {
   loadMoreIndicator.style.display = "none";
 
   // Pull a few pages per source right away so there's a big list from the start.
-  const results = await Promise.all(feedSources.map((s) => fetchInitialStock(s.query, "long", 3)));
+  const results = await Promise.all(feedSources.map((s) => fetchInitialStock(s.query, "long", 1)));
   feedLoading = false;
 
   let anyError = false;
@@ -786,7 +786,7 @@ async function startReelFeed() {
   reelsView.innerHTML = '<div class="reel-loading">Loading clips...</div>';
 
   // Pull a few pages per source right away so there's a big stock of clips from the start.
-  const results = await Promise.all(reelSources.map((s) => fetchInitialStock(s.query, "short", 3)));
+  const results = await Promise.all(reelSources.map((s) => fetchInitialStock(s.query, "short", 1)));
   reelLoading = false;
 
   let anyError = false;
