@@ -553,7 +553,7 @@ async function fetchMoviesPage(query, pageToken, duration) {
   if (cached) return cached;
 
   try {
-    let url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoDuration=${duration}&safeSearch=strict&maxResults=16&q=${encodeURIComponent(query)}&key=${YOUTUBE_API_KEY}`;
+    let url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoDuration=${duration}&safeSearch=strict&maxResults=50&q=${encodeURIComponent(query)}&key=${YOUTUBE_API_KEY}`;
     if (pageToken) url += `&pageToken=${pageToken}`;
     const res = await fetch(url);
     const data = await res.json();
@@ -597,6 +597,7 @@ function cardHTML(item) {
 let feedSources = []; // [{ query, nextPageToken, done }]
 let feedRoundRobin = 0;
 let feedLoading = false;
+let feedSeenIds = new Set(); // every video ID already shown in this feed, so nothing repeats
 
 function interleave(groupedItems) {
   const mixed = [];
@@ -609,28 +610,54 @@ function interleave(groupedItems) {
   return mixed;
 }
 
+// Removes any item whose videoId has already been shown, and records the
+// rest as seen so later pages (or other sources) don't repeat them either.
+function dedupeAgainstSeen(items, seenSet) {
+  const fresh = [];
+  for (const item of items) {
+    const id = item.id.videoId;
+    if (seenSet.has(id)) continue;
+    seenSet.add(id);
+    fresh.push(item);
+  }
+  return fresh;
+}
+
+// Fetches several pages up front from one source so the first load already
+// has a big stock of videos, instead of just the first 50.
+async function fetchInitialStock(query, duration, pagesWanted) {
+  let items = [];
+  let pageToken = null;
+  for (let i = 0; i < pagesWanted; i++) {
+    const result = await fetchMoviesPage(query, pageToken, duration);
+    if (result.error) return { items, nextPageToken: null, error: items.length === 0 };
+    items = items.concat(result.items || []);
+    pageToken = result.nextPageToken;
+    if (!pageToken) break;
+  }
+  return { items, nextPageToken: pageToken };
+}
+
 async function startFeed(title, queries) {
   if (typeof queries === "string") queries = [queries];
   feedSources = queries.map((q) => ({ query: q, nextPageToken: null, done: false }));
   feedRoundRobin = 0;
   feedLoading = true;
+  feedSeenIds = new Set();
   feedTitle.textContent = title;
   movieGrid.innerHTML = '<div class="loading">Loading...</div>';
   loadMoreIndicator.style.display = "none";
 
-  const results = await Promise.all(feedSources.map((s) => fetchMoviesPage(s.query, null)));
+  // Pull a few pages per source right away so there's a big list from the start.
+  const results = await Promise.all(feedSources.map((s) => fetchInitialStock(s.query, "long", 3)));
   feedLoading = false;
 
   let anyError = false;
   const grouped = results.map((result, i) => {
-    if (result.error) {
-      anyError = true;
-      feedSources[i].done = true;
-      return [];
-    }
+    if (result.error) anyError = true;
     feedSources[i].nextPageToken = result.nextPageToken;
     if (!result.nextPageToken) feedSources[i].done = true;
-    return result.items || [];
+    return dedupeAgainstSeen(result.items || [], feedSeenIds);
   });
 
   const mixed = interleave(grouped);
@@ -663,8 +690,9 @@ async function loadMoreFeed() {
   }
   source.nextPageToken = result.nextPageToken;
   if (!result.nextPageToken) source.done = true;
-  if (result.items && result.items.length) {
-    movieGrid.insertAdjacentHTML("beforeend", result.items.map(cardHTML).join(""));
+  const fresh = dedupeAgainstSeen(result.items || [], feedSeenIds);
+  if (fresh.length) {
+    movieGrid.insertAdjacentHTML("beforeend", fresh.map(cardHTML).join(""));
   }
 }
 
@@ -730,6 +758,7 @@ let reelRoundRobin = 0;
 let reelLoading = false;
 let reelStarted = false;
 let reelObserver = null;
+let reelSeenIds = new Set();
 
 function reelItemHTML(item) {
   const videoId = item.id.videoId;
@@ -753,21 +782,19 @@ async function startReelFeed() {
   reelSources = queries.map((q) => ({ query: q, nextPageToken: null, done: false }));
   reelRoundRobin = 0;
   reelLoading = true;
+  reelSeenIds = new Set();
   reelsView.innerHTML = '<div class="reel-loading">Loading clips...</div>';
 
-  const results = await Promise.all(reelSources.map((s) => fetchMoviesPage(s.query, null, "short")));
+  // Pull a few pages per source right away so there's a big stock of clips from the start.
+  const results = await Promise.all(reelSources.map((s) => fetchInitialStock(s.query, "short", 3)));
   reelLoading = false;
 
   let anyError = false;
   const grouped = results.map((result, i) => {
-    if (result.error) {
-      anyError = true;
-      reelSources[i].done = true;
-      return [];
-    }
+    if (result.error) anyError = true;
     reelSources[i].nextPageToken = result.nextPageToken;
     if (!result.nextPageToken) reelSources[i].done = true;
-    return result.items || [];
+    return dedupeAgainstSeen(result.items || [], reelSeenIds);
   });
 
   const mixed = interleave(grouped);
@@ -797,8 +824,9 @@ async function loadMoreReels() {
   }
   source.nextPageToken = result.nextPageToken;
   if (!result.nextPageToken) source.done = true;
-  if (result.items && result.items.length) {
-    reelsView.insertAdjacentHTML("beforeend", result.items.map(reelItemHTML).join(""));
+  const fresh = dedupeAgainstSeen(result.items || [], reelSeenIds);
+  if (fresh.length) {
+    reelsView.insertAdjacentHTML("beforeend", fresh.map(reelItemHTML).join(""));
     observeNewReelItems();
   }
 }
