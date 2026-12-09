@@ -1,7 +1,7 @@
 // CineStream service worker — lets the app shell open offline and keeps
 // already-seen posters/thumbnails available without internet. It cannot
 // store the movies themselves (they stream live from YouTube).
-const SHELL_CACHE = "cinestream-shell-v1";
+const SHELL_CACHE = "cinestream-shell-v2";
 const IMAGE_CACHE = "cinestream-images-v1";
 const SHELL_FILES = ["./", "./index.html"];
 
@@ -29,18 +29,17 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   const url = new URL(req.url);
 
-  // App shell: serve from cache first, fall back to network, update cache.
+  // App shell: ALWAYS try the network first, so updates (new features)
+  // show immediately when there's internet. Only falls back to the saved
+  // copy when there's genuinely no connection.
   if (url.origin === self.location.origin) {
     event.respondWith(
-      caches.match(req).then((cached) => {
-        const fetchPromise = fetch(req)
-          .then((res) => {
-            caches.open(SHELL_CACHE).then((cache) => cache.put(req, res.clone()));
-            return res;
-          })
-          .catch(() => cached);
-        return cached || fetchPromise;
-      })
+      fetch(req)
+        .then((res) => {
+          caches.open(SHELL_CACHE).then((cache) => cache.put(req, res.clone()));
+          return res;
+        })
+        .catch(() => caches.match(req))
     );
     return;
   }
