@@ -309,7 +309,7 @@
   }
   #offlineBanner.show { display: block; }
 
-  /* ===== Reels (short Nollywood clips, swipe to scroll) ===== */
+  /* ===== Reels (short cartoon clips, swipe to scroll) ===== */
   #reelsView {
     display: none;
     position: fixed;
@@ -479,12 +479,12 @@ const CATEGORY_QUERIES = {
   action: "action full movie",
 };
 
-// Base searches for the Reels feed (short Nollywood clips, TikTok-style).
+// Base searches for the Reels feed (cartoon clips, TikTok-style).
 const REEL_BASE_QUERIES = [
-  "Nollywood movie clip",
-  "Nollywood comedy skit",
-  "Nollywood funny scene",
-  "Nollywood movie scene",
+  "cartoon for kids",
+  "funny cartoon clip",
+  "animated cartoon scene",
+  "cartoon compilation",
 ];
 
 // ===== Family-safe filter =====
@@ -701,7 +701,7 @@ window.addEventListener("scroll", () => {
   if (nearBottom) loadMoreFeed();
 });
 
-// ===== Reels (short Nollywood clips, swipe/scroll to browse) =====
+// ===== Reels (short cartoon clips, swipe/scroll to browse) =====
 const reelsView = document.getElementById("reelsView");
 const REEL_LIKES_KEY = "cinestream_reel_likes";
 const REEL_LIKES_MAX = 60;
@@ -736,7 +736,7 @@ function toggleLike(videoId, channel) {
 }
 
 // Picks the channels someone has liked the most, so future scrolling brings
-// more from those channels mixed in with the general Nollywood clips.
+// more from those channels mixed in with the general cartoon clips.
 function getFavoriteChannels(max) {
   const counts = {};
   getReelLikes().forEach((l) => {
@@ -749,7 +749,7 @@ function getFavoriteChannels(max) {
 }
 
 function buildReelQueries() {
-  const favorites = getFavoriteChannels(3).map((ch) => `${ch} Nollywood`);
+  const favorites = getFavoriteChannels(3).map((ch) => `${ch} cartoon`);
   return REEL_BASE_QUERIES.concat(favorites);
 }
 
@@ -841,7 +841,7 @@ function setupReelObserver() {
         if (entry.isIntersecting) {
           if (!el.querySelector("iframe")) {
             const iframe = document.createElement("iframe");
-            iframe.src = `https://www.youtube.com/embed/${videoId}?autoplay=1&mute=1&playsinline=1&loop=1&playlist=${videoId}&controls=0`;
+            iframe.src = `https://www.youtube.com/embed/${videoId}?autoplay=1&mute=0&playsinline=1&loop=1&playlist=${videoId}&controls=0`;
             iframe.allow = "autoplay; encrypted-media";
             el.prepend(iframe);
           }
