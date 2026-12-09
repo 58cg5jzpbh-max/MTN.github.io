@@ -560,8 +560,7 @@ async function fetchMoviesPage(query, pageToken, duration) {
     if (data.error) {
       const stale = getCache(query, pageToken, duration, true);
       if (stale) return stale;
-      // TEMPORARY: showing the real technical reason to diagnose the issue.
-      return { error: FRIENDLY_ERROR + " [DEBUG: " + (data.error.message || JSON.stringify(data.error)) + "]" };
+      return { error: FRIENDLY_ERROR };
     }
     const safeItems = (data.items || []).filter((item) => {
       const title = item.snippet && item.snippet.title ? item.snippet.title : "";
@@ -1020,6 +1019,7 @@ bottomNav.addEventListener("click", (e) => {
     startFeed(btn.textContent.trim(), CATEGORY_QUERIES[cat]);
   }
 });
+
 watchModal.addEventListener("click", (e) => {
   if (e.target === watchModal) closeWatch();
 });
