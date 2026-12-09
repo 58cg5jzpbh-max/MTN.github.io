@@ -772,6 +772,7 @@ function reelItemHTML(item) {
       </div>
       <div class="reel-side">
         <button class="reel-btn like-btn ${liked ? "liked" : ""}" data-video-id="${videoId}" data-channel="${escapeHtml(snippet.channelTitle)}">${liked ? "❤️" : "🤍"}</button>
+        <button class="reel-btn sound-btn" data-muted="true">🔇</button>
       </div>
     </div>`;
 }
@@ -841,9 +842,16 @@ function setupReelObserver() {
         if (entry.isIntersecting) {
           if (!el.querySelector("iframe")) {
             const iframe = document.createElement("iframe");
-            iframe.src = `https://www.youtube.com/embed/${videoId}?autoplay=1&mute=0&playsinline=1&loop=1&playlist=${videoId}&controls=0`;
+            // Starts muted so the clip is guaranteed to autoplay (phone browsers
+            // block autoplay with sound) — the sound button lets someone turn it on.
+            iframe.src = `https://www.youtube.com/embed/${videoId}?autoplay=1&mute=1&playsinline=1&loop=1&playlist=${videoId}&controls=0&enablejsapi=1`;
             iframe.allow = "autoplay; encrypted-media";
             el.prepend(iframe);
+            const soundBtn = el.querySelector(".sound-btn");
+            if (soundBtn) {
+              soundBtn.dataset.muted = "true";
+              soundBtn.textContent = "🔇";
+            }
           }
           // near the end of the loaded clips — fetch more
           if (el === reelsView.lastElementChild) loadMoreReels();
@@ -862,12 +870,45 @@ function observeNewReelItems() {
   reelsView.querySelectorAll(".reel-item").forEach((el) => reelObserver.observe(el));
 }
 
+function sendPlayerCommand(iframe, func) {
+  if (!iframe || !iframe.contentWindow) return;
+  iframe.contentWindow.postMessage(JSON.stringify({ event: "command", func, args: [] }), "*");
+}
+
 reelsView.addEventListener("click", (e) => {
-  const btn = e.target.closest(".like-btn");
-  if (!btn) return;
-  const nowLiked = toggleLike(btn.dataset.videoId, btn.dataset.channel);
-  btn.classList.toggle("liked", nowLiked);
-  btn.textContent = nowLiked ? "❤️" : "🤍";
+  const likeBtn = e.target.closest(".like-btn");
+  if (likeBtn) {
+    const nowLiked = toggleLike(likeBtn.dataset.videoId, likeBtn.dataset.channel);
+    likeBtn.classList.toggle("liked", nowLiked);
+    likeBtn.textContent = nowLiked ? "❤️" : "🤍";
+    return;
+  }
+
+  const soundBtn = e.target.closest(".sound-btn");
+  if (soundBtn) {
+    const reelItem = soundBtn.closest(".reel-item");
+    const iframe = reelItem ? reelItem.querySelector("iframe") : null;
+    const isMuted = soundBtn.dataset.muted !== "false";
+    // Mute every other playing clip first, so only one plays with sound at a time.
+    reelsView.querySelectorAll(".sound-btn").forEach((b) => {
+      if (b !== soundBtn) {
+        b.dataset.muted = "true";
+        b.textContent = "🔇";
+        const otherIframe = b.closest(".reel-item").querySelector("iframe");
+        sendPlayerCommand(otherIframe, "mute");
+      }
+    });
+    if (isMuted) {
+      sendPlayerCommand(iframe, "unMute");
+      sendPlayerCommand(iframe, "playVideo");
+      soundBtn.dataset.muted = "false";
+      soundBtn.textContent = "🔊";
+    } else {
+      sendPlayerCommand(iframe, "mute");
+      soundBtn.dataset.muted = "true";
+      soundBtn.textContent = "🔇";
+    }
+  }
 });
 
 // Click handling for movie cards — delegated, so it works for cards added later too.
