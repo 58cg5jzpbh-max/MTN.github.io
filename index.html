@@ -481,10 +481,10 @@ const CATEGORY_QUERIES = {
 
 // Base searches for the Reels feed (cartoon clips, TikTok-style).
 const REEL_BASE_QUERIES = [
-  "cartoon for kids",
-  "funny cartoon clip",
-  "animated cartoon scene",
-  "cartoon compilation",
+  "best cartoon moments",
+  "popular cartoon clip",
+  "classic cartoon scene",
+  "animated series clip",
 ];
 
 // ===== Family-safe filter =====
@@ -500,9 +500,18 @@ function containsBlockedWord(text) {
   return BLOCKED_WORDS.some((word) => lower.includes(word));
 }
 
+// YouTube sometimes sends titles with characters like apostrophes already
+// written out as HTML entities (e.g. "Elsa&#39;s"), so we decode those back
+// to real characters first, then escape safely for display.
+function decodeEntities(str) {
+  const txt = document.createElement("textarea");
+  txt.innerHTML = str || "";
+  return txt.value;
+}
+
 function escapeHtml(str) {
   const div = document.createElement("div");
-  div.textContent = str || "";
+  div.textContent = decodeEntities(str) || "";
   return div.innerHTML;
 }
 
@@ -598,6 +607,42 @@ let feedSources = []; // [{ query, nextPageToken, done }]
 let feedRoundRobin = 0;
 let feedLoading = false;
 let feedSeenIds = new Set(); // every video ID already shown in this feed, so nothing repeats
+let feedLibraryId = null; // when set, this feed is saved and grows over time (see below)
+
+// ===== Persistent library =====
+// For Home/Christian/Action (not one-off searches): every real movie ever
+// shown gets remembered on this device. Each time that section opens, any
+// brand-new upload gets added to the TOP and older ones shift down — so the
+// list keeps growing across visits instead of starting over each time.
+const LIBRARY_MAX = 300;
+
+function libraryKey(id) {
+  return "cinestream_library_" + id;
+}
+
+function getLibrary(id) {
+  try {
+    return JSON.parse(localStorage.getItem(libraryKey(id))) || [];
+  } catch (err) {
+    return [];
+  }
+}
+
+function setLibrary(id, items) {
+  try {
+    localStorage.setItem(libraryKey(id), JSON.stringify(items.slice(0, LIBRARY_MAX)));
+  } catch (err) {
+    // storage full or unavailable — not critical
+  }
+}
+
+function appendToLibrary(id, newItems) {
+  if (!id || !newItems.length) return;
+  const lib = getLibrary(id);
+  const existingIds = new Set(lib.map((it) => it.id.videoId));
+  const toAdd = newItems.filter((it) => !existingIds.has(it.id.videoId));
+  if (toAdd.length) setLibrary(id, lib.concat(toAdd));
+}
 
 function interleave(groupedItems) {
   const mixed = [];
@@ -638,17 +683,25 @@ async function fetchInitialStock(query, duration, pagesWanted) {
   return { items, nextPageToken: pageToken };
 }
 
-async function startFeed(title, queries) {
+async function startFeed(title, queries, libraryId) {
   if (typeof queries === "string") queries = [queries];
   feedSources = queries.map((q) => ({ query: q, nextPageToken: null, done: false }));
   feedRoundRobin = 0;
   feedLoading = true;
   feedSeenIds = new Set();
+  feedLibraryId = libraryId || null;
   feedTitle.textContent = title;
-  movieGrid.innerHTML = '<div class="loading">Loading...</div>';
   loadMoreIndicator.style.display = "none";
 
-  // Pull a few pages per source right away so there's a big list from the start.
+  const library = libraryId ? getLibrary(libraryId) : [];
+  library.forEach((it) => feedSeenIds.add(it.id.videoId));
+  // Show what's already saved immediately, so there's no empty wait —
+  // then quietly check for anything new to add on top of it.
+  movieGrid.innerHTML = library.length
+    ? library.map(cardHTML).join("")
+    : '<div class="loading">Loading...</div>';
+
+  // Pull a page per source so there's a big list from the start.
   const results = await Promise.all(feedSources.map((s) => fetchInitialStock(s.query, "long", 1)));
   feedLoading = false;
 
@@ -657,15 +710,39 @@ async function startFeed(title, queries) {
     if (result.error) anyError = true;
     feedSources[i].nextPageToken = result.nextPageToken;
     if (!result.nextPageToken) feedSources[i].done = true;
-    return dedupeAgainstSeen(result.items || [], feedSeenIds);
+    return result.items || [];
   });
 
-  const mixed = interleave(grouped);
+  if (libraryId) {
+    const alreadyIds = new Set(library.map((it) => it.id.videoId));
+    const newGrouped = grouped.map((items) => items.filter((it) => !alreadyIds.has(it.id.videoId)));
+    const newMixed = interleave(newGrouped);
+    if (newMixed.length === 0 && library.length === 0) {
+      movieGrid.innerHTML = `<div class="empty">${anyError ? FRIENDLY_ERROR : "No results found."}</div>`;
+      return;
+    }
+    if (newMixed.length) {
+      const updatedLibrary = newMixed.concat(library).slice(0, LIBRARY_MAX);
+      setLibrary(libraryId, updatedLibrary);
+      feedSeenIds = new Set(updatedLibrary.map((it) => it.id.videoId));
+      movieGrid.innerHTML = updatedLibrary.map(cardHTML).join("");
+    }
+    return;
+  }
+
+  // Plain one-off search (no library) — behaves as before.
+  const mixed = interleave(dedupeNothingYet(grouped, feedSeenIds));
   if (mixed.length === 0) {
     movieGrid.innerHTML = `<div class="empty">${anyError ? FRIENDLY_ERROR : "No results found."}</div>`;
     return;
   }
   movieGrid.innerHTML = mixed.map(cardHTML).join("");
+}
+
+// Small helper just for the non-library path above, so it still records
+// seen IDs the same way dedupeAgainstSeen always has.
+function dedupeNothingYet(grouped, seenSet) {
+  return grouped.map((items) => dedupeAgainstSeen(items, seenSet));
 }
 
 async function loadMoreFeed() {
@@ -693,6 +770,7 @@ async function loadMoreFeed() {
   const fresh = dedupeAgainstSeen(result.items || [], feedSeenIds);
   if (fresh.length) {
     movieGrid.insertAdjacentHTML("beforeend", fresh.map(cardHTML).join(""));
+    if (feedLibraryId) appendToLibrary(feedLibraryId, fresh);
   }
 }
 
@@ -772,7 +850,7 @@ function reelItemHTML(item) {
       </div>
       <div class="reel-side">
         <button class="reel-btn like-btn ${liked ? "liked" : ""}" data-video-id="${videoId}" data-channel="${escapeHtml(snippet.channelTitle)}">${liked ? "❤️" : "🤍"}</button>
-        <button class="reel-btn sound-btn" data-muted="true">🔇</button>
+        <button class="reel-btn sound-btn" data-muted="false">🔊</button>
       </div>
     </div>`;
 }
@@ -842,15 +920,16 @@ function setupReelObserver() {
         if (entry.isIntersecting) {
           if (!el.querySelector("iframe")) {
             const iframe = document.createElement("iframe");
-            // Starts muted so the clip is guaranteed to autoplay (phone browsers
-            // block autoplay with sound) — the sound button lets someone turn it on.
-            iframe.src = `https://www.youtube.com/embed/${videoId}?autoplay=1&mute=1&playsinline=1&loop=1&playlist=${videoId}&controls=0&enablejsapi=1`;
+            // Tries to autoplay WITH sound by default. Some phone browsers still
+            // force it to start muted the first time regardless — if that happens,
+            // tapping the 🔊 button turns the sound on manually.
+            iframe.src = `https://www.youtube.com/embed/${videoId}?autoplay=1&mute=0&playsinline=1&loop=1&playlist=${videoId}&controls=0&enablejsapi=1`;
             iframe.allow = "autoplay; encrypted-media";
             el.prepend(iframe);
             const soundBtn = el.querySelector(".sound-btn");
             if (soundBtn) {
-              soundBtn.dataset.muted = "true";
-              soundBtn.textContent = "🔇";
+              soundBtn.dataset.muted = "false";
+              soundBtn.textContent = "🔊";
             }
           }
           // near the end of the loaded clips — fetch more
@@ -976,7 +1055,7 @@ continueWatchingSection.addEventListener("click", (e) => {
 
 function showHome() {
   renderContinueWatching();
-  startFeed("Christian Movies", CATEGORY_QUERIES.christian);
+  startFeed("Christian Movies", CATEGORY_QUERIES.christian, "christian");
 }
 
 function openWatch(videoId, title, thumb, channel) {
@@ -985,7 +1064,7 @@ function openWatch(videoId, title, thumb, channel) {
     return;
   }
   playerFrame.src = `https://www.youtube.com/embed/${videoId}?autoplay=1`;
-  watchTitle.textContent = title;
+  watchTitle.textContent = decodeEntities(title);
   watchModal.classList.add("open");
   addWatched(videoId, title, thumb, channel);
 }
@@ -1057,7 +1136,7 @@ bottomNav.addEventListener("click", (e) => {
     searchInput.focus();
   } else if (CATEGORY_QUERIES[cat]) {
     continueWatchingSection.innerHTML = "";
-    startFeed(btn.textContent.trim(), CATEGORY_QUERIES[cat]);
+    startFeed(btn.textContent.trim(), CATEGORY_QUERIES[cat], cat);
   }
 });
 
